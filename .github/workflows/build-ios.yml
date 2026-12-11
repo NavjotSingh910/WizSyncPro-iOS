@@ -1,0 +1,43 @@
+name: Build iPhone app (unsigned IPA)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen and ldid
+        run: brew install xcodegen ldid
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (no signing — Sideloadly signs it with your Apple ID)
+        run: |
+          set -o pipefail
+          xcodebuild -project WizSyncPro.xcodeproj -target WizSyncPro -configuration Release -sdk iphoneos \
+            SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 60
+
+      - name: Package IPA
+        run: |
+          APP="build/Release-iphoneos/WizSyncPro.app"
+          # Embed entitlements (App Group) so Sideloadly keeps them when it signs.
+          ldid -SBroadcast/Broadcast.entitlements "$APP/PlugIns/WizBroadcast.appex/WizBroadcast"
+          ldid -SApp/App.entitlements "$APP/WizSyncPro"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry WizSyncPro.ipa Payload
+          ls -la WizSyncPro.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: WizSyncPro-ipa
+          path: WizSyncPro.ipa
